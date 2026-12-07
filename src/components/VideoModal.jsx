@@ -46,6 +46,20 @@ export default function VideoModal({ media, onClose, onMediaUpdate }) {
   const [selectedLanguage, setSelectedLanguage] = useState(media.dubbedLang || 'default');
   const [showDubbedShowcase, setShowDubbedShowcase] = useState(!!media.dubbedLang);
   const [isLoadingLanguages, setIsLoadingLanguages] = useState(false);
+  const [netmirrorExtensionInstalled, setNetmirrorExtensionInstalled] = useState(false);
+
+  // Detect NetMirror Chrome extension via content.js postMessage handshake
+  useEffect(() => {
+    const handleExtensionMessage = (e) => {
+      if (e.source !== window) return;
+      if (e.data?.type === 'NETMIRROR_EXTENSION_DETECTED' && e.data?.installed) {
+        setNetmirrorExtensionInstalled(true);
+      }
+    };
+    window.addEventListener('message', handleExtensionMessage);
+    window.postMessage({ type: 'NETMIRROR_CHECK' }, '*');
+    return () => window.removeEventListener('message', handleExtensionMessage);
+  }, []);
 
   const [currentProvider, setCurrentProvider] = useState(() => {
     const saved = window.localStorage.getItem('off_campus_provider');
@@ -661,7 +675,7 @@ export default function VideoModal({ media, onClose, onMediaUpdate }) {
               )}
               <iframe
                 ref={localPlayerRef}
-                key={`lang_${selectedLanguage}_${media.url}_s${currentSeason}_e${currentEpisode}_prov_${currentProvider}`}
+                key={`lang_${selectedLanguage}_${media.url}_s${currentSeason}_e${currentEpisode}_prov_${currentProvider}_ext_${netmirrorExtensionInstalled ? '1' : '0'}`}
                 src={(() => {
                   if (media.url && media.url.includes('drive.google.com')) {
                     return media.url.replace('/view', '/preview');
@@ -707,12 +721,13 @@ export default function VideoModal({ media, onClose, onMediaUpdate }) {
                   const isTvMedia = mType === 'tv';
                   const cleanTmdb = isOffCampus ? '273240' : String(resolvedTmdbId || tmdbIdParam || media.tmdbId || media.id || (media.url && (media.url.match(/\/embed\/(?:tv|movie)\/([^/?]+)/) || [])[1]) || (media.url && (media.url.match(/\/tv\/([^/?]+)/) || [])[1]) || '10625').replace(/^dub_/, '');
 
-                  // If user specifically picked a dubbed language variant and has a netmirror ID, use dubbed player endpoint
-                  if (selectedLanguage && selectedLanguage !== 'default') {
+                  // Use NetMirror dubbed/extension player when a dubbed language is chosen or NetMirror extension is active
+                  if ((selectedLanguage && selectedLanguage !== 'default') || (netmirrorExtensionInstalled && currentProvider !== 'vidlink')) {
                     const netId = resolveNetmirrorId();
                     const rawTitleVal = encodeURIComponent(media.title || media.name || '');
                     const rawLangVal = encodeURIComponent(selectedLanguage || 'default');
-                    return `/api/dubbed-player?id=${netId}&se=${currentSeason}&ep=${currentEpisode}&type=${mType}&tmdb_id=${cleanTmdb}&server=${serverNum}&title=${rawTitleVal}&lang=${rawLangVal}`;
+                    const extenFlag = netmirrorExtensionInstalled ? '1' : '';
+                    return `/api/dubbed-player?id=${netId}&se=${currentSeason}&ep=${currentEpisode}&type=${mType}&tmdb_id=${cleanTmdb}&server=${serverNum}&title=${rawTitleVal}&lang=${rawLangVal}&exten=${extenFlag}`;
                   }
 
                   // High-speed direct iframe streaming (Zero nested iframes, 0ms latency, zero CORB)

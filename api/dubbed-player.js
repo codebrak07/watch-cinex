@@ -21,6 +21,40 @@ function fetchJson(targetUrl) {
   });
 }
 
+function fetchText(targetUrl) {
+  return new Promise((resolve) => {
+    https.get(targetUrl, {
+      agent: httpsAgent,
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36',
+        'Referer': 'https://netmirror.plus/'
+      },
+      timeout: 3000
+    }, res => {
+      let d = '';
+      res.on('data', c => d += c);
+      res.on('end', () => resolve({ status: res.statusCode, body: d }));
+    }).on('error', () => resolve(null));
+  });
+}
+
+function isValidPage(page) {
+  if (!page || page.status !== 200 || !page.body || page.body.length < 200) return false;
+  const b = page.body;
+  if (
+    b.includes('Server Busy') ||
+    b.includes('Time not Found') ||
+    b.includes('Not Found. or Come from listed Website.') ||
+    b.includes('const qualities = [];') ||
+    b.includes('qualities = [];') ||
+    b.includes('Server 1 did not send WATCHBOX_READY') ||
+    b.includes('Server 2 did not send WATCHBOX_READY')
+  ) {
+    return false;
+  }
+  return true;
+}
+
 export default async function handler(req, res) {
   try {
     const urlObj = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
@@ -32,13 +66,15 @@ export default async function handler(req, res) {
     const titleParam = urlObj.searchParams.get('title') || '';
     const langParam = urlObj.searchParams.get('lang') || '';
     const serverPref = urlObj.searchParams.get('server') || '1';
+    const extenParam = urlObj.searchParams.get('exten') || '';
 
     let netIdToUse = String(id || '').replace(/^dub_/, '').trim();
     let item = null;
     const cleanTmdbId = String(tmdbIdParam || '').replace(/^dub_/, '').trim();
+    const shouldResolveNetmirror = extenParam === '1' || Boolean(netIdToUse) || (langParam && langParam !== 'default') || !cleanTmdbId;
 
-    // Fast resolution: Only call external NetMirror catalog if TMDB ID is not already known
-    if (!cleanTmdbId) {
+    // Resolve NetMirror catalog item when extension is active, dubbed language is selected, or TMDB ID is missing
+    if (shouldResolveNetmirror) {
       if (netIdToUse && !isNaN(Number(netIdToUse))) {
         let details = await fetchJson(`https://api2.imdb3.shop/api/${type}/${netIdToUse}`);
         if (!details || !details.results || details.results.length === 0) {
@@ -92,6 +128,52 @@ export default async function handler(req, res) {
     const resolvedType = (item && item.media_type) || type;
     const isTvMedia = resolvedType === 'tv';
     const effectiveTmdbId = (item && item.tm_id) || cleanTmdbId || (netIdToUse ? '' : '127529');
+
+    if (serverPref !== '6' && shouldResolveNetmirror) {
+      let orderedDomains = ['webvp.watch21.shop', 'bet.watch22.shop', 'dv.watch22.shop', 'limit.watch22.shop'];
+      if (serverPref === '2') {
+        orderedDomains = ['bet.watch22.shop', 'webvp.watch21.shop', 'dv.watch22.shop', 'limit.watch22.shop'];
+      } else if (serverPref === '3') {
+        orderedDomains = ['dv.watch22.shop', 'bet.watch22.shop', 'webvp.watch21.shop', 'limit.watch22.shop'];
+      } else if (serverPref === '4') {
+        orderedDomains = ['limit.watch22.shop', 'bet.watch22.shop', 'webvp.watch21.shop', 'dv.watch22.shop'];
+      }
+
+      const timestamp = Math.floor(Date.now() / 1000);
+      const secret = process.env.NETMIRROR_SECRET || 'net###@@sss';
+      const extenVal = encodeURIComponent(extenParam);
+
+      if (item && item.dp) {
+        const signTarget = `${item.tm_id || effectiveTmdbId}:${timestamp}`;
+        const sig = crypto.createHmac('sha256', secret).update(signTarget).digest('hex');
+        const na = Buffer.from(item.title || 'Video').toString('base64');
+
+        for (const domain of orderedDomains) {
+          const watchboxUrl = `https://${domain}/play/watchbox.php?id=${item.id}&se=${se}&ep=${ep}&dp=${encodeURIComponent(item.dp || '')}&na=${encodeURIComponent(na)}&year=${encodeURIComponent(item.release_date || '2023')}&tm_id=${item.tm_id || effectiveTmdbId}&ts=${timestamp}&sig=${sig}&nid=&exten=${extenVal}&tv=${isTvMedia ? '1' : ''}&token=&warp=`;
+          const candidate = await fetchText(watchboxUrl);
+          if (isValidPage(candidate)) {
+            res.statusCode = 302;
+            res.setHeader('Location', watchboxUrl);
+            return res.end();
+          }
+        }
+      }
+
+      if (effectiveTmdbId) {
+        const signTarget = `${effectiveTmdbId}:${timestamp}`;
+        const sig = crypto.createHmac('sha256', secret).update(signTarget).digest('hex');
+
+        for (const domain of orderedDomains) {
+          const externalUrl = `https://${domain}/play/external.php?tm_id=${effectiveTmdbId}&se=${se}&ep=${ep}&tm_type=${resolvedType}&ts=${timestamp}&sig=${sig}&exten=${extenVal}`;
+          const candidate = await fetchText(externalUrl);
+          if (isValidPage(candidate)) {
+            res.statusCode = 302;
+            res.setHeader('Location', externalUrl);
+            return res.end();
+          }
+        }
+      }
+    }
 
     // Fast, resilient iframe provider cluster without cross-origin read blocking
     function getIframeSource(pref, tmdb, sNum, epNum, isTv) {

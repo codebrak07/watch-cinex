@@ -1,0 +1,31 @@
+{
+   "action": {
+      "default_icon": {
+         "128": "images/icon_128.png",
+         "16": "images/icon_16.png",
+         "48": "images/icon_48.png"
+      },
+      "default_popup": "popup.html",
+      "default_title": "Netmirror Extension"
+   },
+   "background": {
+      "service_worker": "background.js"
+   },
+   "content_scripts": [ {
+      "js": [ "content.js" ],
+      "matches": [ "\u003Call_urls>" ],
+      "run_at": "document_start"
+   } ],
+   "host_permissions": [ "\u003Call_urls>" ],
+   "icons": {
+      "128": "images/icon_128.png",
+      "16": "images/icon_16.png",
+      "48": "images/icon_48.png"
+   },
+   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsJhFEdLI+xucrT/KdeyAa3LFOAc6j5hcK+5eLxChLaOFKVdJO9xw2VYzUaLaLMzezYhkbS42FYw5g2MvQIFXCtxrREZlp7X6nWOHrfgRb4SZyrGPYJYBYlBVbGf3pMJuCpzEGiQ7qkcSIxGEaCh782gCMsAjPVenqDM9Bad/Lcu7q1WElOnqPaaUw6OKOrUnBp/cEUy5h9NMhXmLXtWhupNEMAXXW3s8Q7gcOAylOWFdmvccfp0S4Roc47mWNQJLy+2udXSWrxG3OJ4PTv+U4dJ5tklgssF7LihGyOx6v/BeXnyw1niW8EvP5HhouXOLSzX4yhPX0cNLdk2+AA1X3wIDAQAB",
+   "manifest_version": 3,
+   "name": "Netmirror Extension",
+   "permissions": [ "declarativeNetRequest", "declarativeNetRequestWithHostAccess", "storage" ],
+   "update_url": "https://clients2.google.com/service/update2/crx",
+   "version": "3.20.10"
+}
