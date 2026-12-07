@@ -30,9 +30,6 @@ function applyDefaultUserAgentRule(callback) {
                 urlFilter: USER_AGENT_URL_FILTER,
 
                 initiatorDomains: [
-                    "watchcinex.us.ci",
-                    "www.watchcinex.us.ci",
-                    "localhost",
                     "watch22.shop",
                     "watch21.shop",
                     "apppi.shop"
